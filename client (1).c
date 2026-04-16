@@ -48,9 +48,7 @@ int main() {
     scanf("%49s", input_user);
     printf("Password: ");
     scanf("%49s", input_pass);
-    
-    int c;
-    while ((c = getchar()) != '\n' && c != EOF);
+    getchar(); 
 
     sprintf(combined_credentials, "%s %s", input_user, input_pass);
 
@@ -63,33 +61,71 @@ int main() {
     if (strcmp(buffer, "AUTH_OK") == 0) {
         printf("Authentication approved by server\n\n");
 
-        char message[BUFFER_SIZE];
-        printf("Enter your custom message to send to the server: ");
-        
-        if (fgets(message, BUFFER_SIZE, stdin) != NULL) {
-            message[strcspn(message, "\n")] = 0; 
+        while(1) {
+            char command[BUFFER_SIZE];
+            memset(command, 0, BUFFER_SIZE);
             
+            printf("secure-shell> ");
+            fgets(command, BUFFER_SIZE, stdin);
+            command[strcspn(command, "\n")] = 0;
+
+            if (strlen(command) == 0) continue;
+            if (strcmp(command, "exit") == 0) break;
+
+            char cmd[50] = {0};
+            char filename[50] = {0};
+            sscanf(command, "%49s %49s", cmd, filename);
+
+            if (strcmp(cmd, "upload") == 0) {
+                FILE *fp = fopen(filename, "r");
+                if (!fp) {
+                    printf("Error: Could not find '%s' on your local client.\n", filename);
+                    continue;
+                }
+                char file_content[800] = {0};
+                fread(file_content, 1, 799, fp);
+                fclose(fp);
+                sprintf(command, "upload %s %s", filename, file_content);
+            }
+
             unsigned char ciphertext[BUFFER_SIZE];
-            int ciphertext_len = aes_encrypt((unsigned char*)message, strlen(message), aes_key, aes_iv, ciphertext);
+            int ciphertext_len = aes_encrypt((unsigned char*)command, strlen(command), aes_key, aes_iv, ciphertext);
             
             send(sock, ciphertext, ciphertext_len, 0);
-            printf("Encrypted message sent!\n");
             
             unsigned char server_response[BUFFER_SIZE];
+            memset(server_response, 0, BUFFER_SIZE);
             int response_bytes = read(sock, server_response, BUFFER_SIZE);
             
             if (response_bytes > 0) {
                 unsigned char decrypted_response[BUFFER_SIZE];
+                memset(decrypted_response, 0, BUFFER_SIZE);
                 
                 int decrypted_len = aes_decrypt(server_response, response_bytes, aes_key, aes_iv, decrypted_response);
                 decrypted_response[decrypted_len] = '\0'; 
                 
-                printf("Decrypted response from server: %s\n", decrypted_response);
+                if (strcmp(cmd, "download") == 0 && strncmp((char*)decrypted_response, "ERROR", 5) != 0 && strncmp((char*)decrypted_response, "DENIED", 6) != 0) {
+                    FILE *fp = fopen(filename, "w");
+                    if (fp) {
+                        fprintf(fp, "%s", decrypted_response);
+                        fclose(fp);
+                        printf("SUCCESS: File '%s' downloaded and saved to your client.\n", filename);
+                    } else {
+                        printf("ERROR: Could not save file to client.\n");
+                    }
+                } else {
+                    printf("Server: %s\n", decrypted_response);
+                }
             }
         }
     } else {
         printf("Authentication rejected by server\n");
     }
+
+    close(sock);
+    return 0;
+}
+
 
     close(sock);
     return 0;
