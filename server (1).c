@@ -74,46 +74,112 @@ void *client_handler(void *socket_desc) {
             printf("[Socket %d] Decrypted command: %s\n", sock, decrypted_message);
 
             char server_reply[BUFFER_SIZE];
-            char cmd[50] = {0};
-            char filename[50] = {0};
+            memset(server_reply, 0, BUFFER_SIZE);
             
-            sscanf((char*)decrypted_message, "%49s %49s", cmd, filename);
+            char cmd[50] = {0};
+            char arg1[50] = {0};
+            char arg2[800] = {0};
+            
+            sscanf((char*)decrypted_message, "%49s %49s %[^\n]", cmd, arg1, arg2);
 
-            if (strcmp(cmd, "rm") == 0) {
-                if (strcmp(access_level, "TopLevel") == 0) {
-                    if (remove(filename) == 0) {
-                        sprintf(server_reply, "SUCCESS: File '%s' physically deleted from server.", filename);
-                    } else {
-                        sprintf(server_reply, "ERROR: Could not find or delete '%s'.", filename);
-                    }
+            if (strcmp(cmd, "ls") == 0) {
+                FILE *fp = popen("ls", "r");
+                if (fp) {
+                    fread(server_reply, 1, BUFFER_SIZE - 1, fp);
+                    pclose(fp);
                 } else {
-                    sprintf(server_reply, "DENIED: TopLevel access required to delete files.");
+                    sprintf(server_reply, "ERROR: Could not execute ls.");
                 }
-            } else if (strcmp(cmd, "edit") == 0 || strcmp(cmd, "cp") == 0) {
+            } 
+            else if (strcmp(cmd, "cat") == 0 || strcmp(cmd, "read") == 0) {
+                FILE *fp = fopen(arg1, "r");
+                if (fp) {
+                    fread(server_reply, 1, BUFFER_SIZE - 1, fp);
+                    fclose(fp);
+                } else {
+                    sprintf(server_reply, "ERROR: Could not read file '%s'.", arg1);
+                }
+            } 
+            else if (strcmp(cmd, "cp") == 0 || strcmp(cmd, "copy") == 0) {
                 if (strcmp(access_level, "TopLevel") == 0 || strcmp(access_level, "MediumLevel") == 0) {
-                    if (strcmp(cmd, "edit") == 0) {
-                        FILE *f = fopen(filename, "a");
-                        if (f != NULL) {
-                            fprintf(f, "\n[SECURE-EDIT] Modified by %s\n", access_level);
-                            fclose(f);
-                            sprintf(server_reply, "SUCCESS: File '%s' was physically modified.", filename);
-                        } else {
-                            sprintf(server_reply, "ERROR: Could not open '%s' for editing.", filename);
-                        }
+                    char sys_cmd[900];
+                    snprintf(sys_cmd, sizeof(sys_cmd), "cp %s %s", arg1, arg2);
+                    if (system(sys_cmd) == 0) {
+                        sprintf(server_reply, "SUCCESS: File copied from '%s' to '%s'.", arg1, arg2);
                     } else {
-                        sprintf(server_reply, "SUCCESS: Command '%s' permitted for Medium/Top Level.", cmd);
+                        sprintf(server_reply, "ERROR: Could not copy file.");
                     }
                 } else {
-                    sprintf(server_reply, "DENIED: Medium or TopLevel required for '%s'.", cmd);
+                    sprintf(server_reply, "DENIED: Medium or TopLevel access required.");
                 }
-            } else if (strcmp(cmd, "upload") == 0 || strcmp(cmd, "download") == 0) {
-                if (strcmp(access_level, "TopLevel") == 0) {
-                    sprintf(server_reply, "SUCCESS: File transfer '%s' authorized for TopLevel.", cmd);
+            } 
+            else if (strcmp(cmd, "edit") == 0) {
+                if (strcmp(access_level, "TopLevel") == 0 || strcmp(access_level, "MediumLevel") == 0) {
+                    FILE *fp = fopen(arg1, "a");
+                    if (fp) {
+                        fprintf(fp, "%s\n", arg2);
+                        fclose(fp);
+                        sprintf(server_reply, "SUCCESS: File '%s' edited.", arg1);
+                    } else {
+                        sprintf(server_reply, "ERROR: Could not open '%s' for editing.", arg1);
+                    }
                 } else {
-                    sprintf(server_reply, "DENIED: TopLevel access required for file transfers.");
+                    sprintf(server_reply, "DENIED: Medium or TopLevel access required.");
                 }
-            } else {
-                sprintf(server_reply, "SUCCESS: Basic command '%s' executed.", cmd);
+            } 
+            else if (strcmp(cmd, "rm") == 0 || strcmp(cmd, "delete") == 0) {
+                if (strcmp(access_level, "TopLevel") == 0) {
+                    if (remove(arg1) == 0) {
+                        sprintf(server_reply, "SUCCESS: File '%s' deleted.", arg1);
+                    } else {
+                        sprintf(server_reply, "ERROR: Could not delete '%s'.", arg1);
+                    }
+                } else {
+                    sprintf(server_reply, "DENIED: TopLevel access required.");
+                }
+            } 
+            else if (strcmp(cmd, "upload") == 0) {
+                if (strcmp(access_level, "TopLevel") == 0) {
+                    FILE *fp = fopen(arg1, "w");
+                    if (fp) {
+                        fprintf(fp, "%s", arg2);
+                        fclose(fp);
+                        sprintf(server_reply, "SUCCESS: File '%s' uploaded.", arg1);
+                    } else {
+                        sprintf(server_reply, "ERROR: Could not create file '%s'.", arg1);
+                    }
+                } else {
+                    sprintf(server_reply, "DENIED: TopLevel access required.");
+                }
+            } 
+            else if (strcmp(cmd, "download") == 0) {
+                if (strcmp(access_level, "TopLevel") == 0) {
+                    FILE *fp = fopen(arg1, "r");
+                    if (fp) {
+                        fread(server_reply, 1, BUFFER_SIZE - 1, fp);
+                        fclose(fp);
+                    } else {
+                        sprintf(server_reply, "ERROR: Could not download '%s'.", arg1);
+                    }
+                } else {
+                    sprintf(server_reply, "DENIED: TopLevel access required.");
+                }
+            }
+            else if (strcmp(cmd, "touch") == 0) {
+                if (strcmp(access_level, "TopLevel") == 0 || strcmp(access_level, "MediumLevel") == 0) {
+                    FILE *fp = fopen(arg1, "w");
+                    if (fp) {
+                        fclose(fp); 
+                        sprintf(server_reply, "SUCCESS: Empty file '%s' created.", arg1);
+                    } else {
+                        sprintf(server_reply, "ERROR: Could not create '%s'.", arg1);
+                    }
+                } else {
+                    sprintf(server_reply, "DENIED: Medium or TopLevel access required.");
+                }
+            }
+            else {
+                sprintf(server_reply, "ERROR: Command not recognized.");
             }
 
             unsigned char reply_ciphertext[BUFFER_SIZE];
